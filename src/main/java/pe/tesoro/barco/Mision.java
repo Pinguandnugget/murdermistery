@@ -2,8 +2,8 @@ package pe.tesoro.barco;
 
 public enum Mision {
     MOTOR("Arreglar el motor"),
-    TRAPEAR("Trapear la cubierta"),
-    COCINAR("Cocinar"),
+    TRAPEAR("Barrer la cubierta"),
+    COCINAR("Cocinar pescado"),
     RADIO("Responder la radio"),
     CARGA("Revisar la carga"),
     COMER("Comer"),

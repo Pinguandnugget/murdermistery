@@ -10,7 +10,7 @@ import net.minecraft.network.chat.FontDescription;
 final class Panel {
     static Estado estado = null;
 
-    private static final int MARINO = 0xD00B1D3A, ORO = 0xFFD6A83E, CREMA = 0xFFF3E9D0;
+    private static final int ORO = 0xFFD6A83E, CREMA = 0xFFF3E9D0;
     private static final String[] FLECHAS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
 
     static void dibujar(GuiGraphicsExtractor g, DeltaTracker delta) {
@@ -18,13 +18,15 @@ final class Panel {
         Estado e = estado;
         if (e == null || e.rol() < 0 || mc.player == null) return;
         Rol rol = Rol.values()[e.rol()];
+        if (Cocina.activa) { // la escena de cocina usa toda la pantalla
+            Cocina.dibujar(g, delta.getGameTimeDeltaPartialTick(false));
+            return;
+        }
 
         if (rol != Rol.ASESINO && e.cordura() < 30) locura(g, (30 - e.cordura()) / 30F);
 
         int x = 6, y = 6, ancho = 160, alto = 50 + e.misiones().size() * 12;
-        g.fill(x - 2, y - 2, x + ancho + 2, y + alto + 2, ORO);
-        g.fill(x - 1, y - 1, x + ancho + 1, y + alto + 1, 0xFF0B1D3A);
-        g.fill(x, y, x + ancho, y + alto, MARINO);
+        Arte.pintar(g, "panel", x - 2, y - 2, ancho + 4, alto + 4, 170, 80);
 
         int colorRol = rol == Rol.ASESINO ? 0xFFE0453A : rol == Rol.CUIDADOR ? ORO : 0xFF6FD3E8;
         escribir(g, "⚓ " + rol.nombre, Fuentes.TITULO, x + 6, y + 3, colorRol);

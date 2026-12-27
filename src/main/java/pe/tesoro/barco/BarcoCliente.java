@@ -16,17 +16,29 @@ public class BarcoCliente implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Estado.TIPO, (estado, contexto) -> Panel.estado = estado);
         ClientPlayNetworking.registerGlobalReceiver(AbrirMision.TIPO, (aviso, contexto) -> {
             if (aviso.mision() < 0) {
+                Cocina.activa = false;
                 if (Minijuego.abierto != null) Minijuego.abierto.cancelar();
+                return;
+            }
+            if (Mision.values()[aviso.mision()] == Mision.COCINAR) {
+                Cocina.empezar();
                 return;
             }
             Minijuego.abierto = new Minijuego(Mision.values()[aviso.mision()]);
             contexto.client().gui.setScreen(Minijuego.abierto);
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, cliente) -> Panel.estado = null);
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, cliente) -> {
+            Panel.estado = null;
+            Cocina.activa = false;
+        });
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("tesoro_barco", "panel"), Panel::dibujar);
         ClientTickEvents.END_CLIENT_TICK.register(cliente -> {
             boolean ahora = cliente.options.keyAttack.isDown();
             var jugador = cliente.player;
+            if (Cocina.activa) {
+                Cocina.tick();
+                if (ahora && !pulsado) Cocina.clic();
+            }
             if (ahora && !pulsado && jugador != null) {
                 ItemStack arma = jugador.getMainHandItem();
                 if (arma.getItem() == Armas.REVOLVER && !jugador.getCooldowns().isOnCooldown(arma)) {

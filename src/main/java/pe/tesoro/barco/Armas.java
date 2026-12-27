@@ -21,7 +21,12 @@ import java.util.function.Function;
 final class Armas {
     static final Item REVOLVER = registrar("revolver", ItemRevolver::new);
     static final Item CUCHILLO = registrar("cuchillo", ItemCuchillo::new);
-    static final Item TRAPEADOR = registrar("trapeador", Item::new);
+    static final Item ESCOBA = registrar("escoba", ItemEscoba::new);
+    static final Item BASURA_PAPEL = registrar("basura_papel", Item::new);
+    static final Item BASURA_BOTELLA = registrar("basura_botella", Item::new);
+    static final Item BASURA_ESPINA = registrar("basura_espina", Item::new);
+    static final Item PESCADO = registrar("pescado", Item::new);
+    static final Item SARTEN_FUEGO = registrar("sarten_fuego", Item::new);
     static final Item LLAVE_INGLESA = registrar("llave_inglesa", Item::new);
     static final Item SARTEN = registrar("sarten", Item::new);
     static final Item TABLILLA = registrar("tablilla", Item::new);
@@ -29,6 +34,7 @@ final class Armas {
     static final double ALCANCE_CUCHILLO = 3.2;
 
     static Consumer<ServerPlayer> alApunalar = p -> {};
+    static Consumer<ServerPlayer> alBarrer = p -> {};
 
     static void iniciar() {}
 
