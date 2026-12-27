@@ -14,6 +14,14 @@ public class BarcoCliente implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientPlayNetworking.registerGlobalReceiver(Estado.TIPO, (estado, contexto) -> Panel.estado = estado);
+        ClientPlayNetworking.registerGlobalReceiver(AbrirMision.TIPO, (aviso, contexto) -> {
+            if (aviso.mision() < 0) {
+                if (Minijuego.abierto != null) Minijuego.abierto.cancelar();
+                return;
+            }
+            Minijuego.abierto = new Minijuego(Mision.values()[aviso.mision()]);
+            contexto.client().gui.setScreen(Minijuego.abierto);
+        });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, cliente) -> Panel.estado = null);
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("tesoro_barco", "panel"), Panel::dibujar);
         ClientTickEvents.END_CLIENT_TICK.register(cliente -> {

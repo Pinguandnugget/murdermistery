@@ -35,6 +35,10 @@ public class BarcoMod implements ModInitializer {
 
         PayloadTypeRegistry.serverboundPlay().register(Disparo.TIPO, Disparo.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Estado.TIPO, Estado.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(AbrirMision.TIPO, AbrirMision.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(FinMision.TIPO, FinMision.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(FinMision.TIPO,
+                (aviso, contexto) -> partida.finMision(contexto.player(), aviso.completada()));
         ServerPlayNetworking.registerGlobalReceiver(Disparo.TIPO,
                 (aviso, contexto) -> partida.disparar(contexto.player()));
 

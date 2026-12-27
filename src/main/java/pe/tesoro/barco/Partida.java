@@ -13,6 +13,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.phys.Vec3;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 
@@ -30,11 +32,12 @@ public class Partida {
     int cooldownCuchillo = 30 * 20;
     final Mapa mapa = new Mapa();
 
-    private static final int TRABAJO = 100;
+    private record Tarea(Mapa.Punto punto, int inicio) {}
+    private final Map<UUID, Tarea> abiertas = new HashMap<>();
+    private final Set<UUID> agachados = new HashSet<>();
     private final Map<UUID, Double> cordura = new HashMap<>();
     private final Map<UUID, Integer> monedas = new HashMap<>();
     private final Map<UUID, List<Mapa.Punto>> misiones = new HashMap<>();
-    private final Map<UUID, Integer> progreso = new HashMap<>();
     private final Random azar = new Random();
 
     private final Set<UUID> armados = new HashSet<>();
@@ -93,7 +96,8 @@ public class Partida {
         cordura.clear();
         monedas.clear();
         misiones.clear();
-        progreso.clear();
+        abiertas.clear();
+        agachados.clear();
         for (int i = 0; i < jugadores.size(); i++) {
             ServerPlayer p = jugadores.get(i);
             Rol rol = i < asesinos ? Rol.ASESINO : i < asesinos + cuidadores ? Rol.CUIDADOR : Rol.TRIPULANTE;
@@ -167,6 +171,7 @@ public class Partida {
         quitar(p, Armas.CUCHILLO);
         p.setGameMode(GameType.SPECTATOR);
         ocultarPanel(p);
+        cerrarMision(p);
 
         long asesinosVivos = roles.entrySet().stream()
                 .filter(e -> e.getValue() == Rol.ASESINO && !muertos.contains(e.getKey())).count();
@@ -182,7 +187,10 @@ public class Partida {
     void terminar(MinecraftServer server, String resultado, ChatFormatting color) {
         if (!enCurso) return;
         enCurso = false;
-        server.getPlayerList().getPlayers().forEach(Partida::ocultarPanel);
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            ocultarPanel(p);
+            cerrarMision(p);
+        }
         avisar(server, "═════ ⚓ " + resultado + " ⚓ ═════", color);
         for (Map.Entry<UUID, Rol> e : roles.entrySet()) {
             Rol rol = e.getValue();
@@ -323,22 +331,20 @@ public class Partida {
                 mias.add(libres.get(azar.nextInt(libres.size())));
             }
 
-            // Misión: mantenerse agachado junto al punto durante 5 segundos.
-            Mapa.Punto cerca = p.isShiftKeyDown() ? mias.stream()
-                    .filter(m -> p.position().distanceTo(m.pos()) <= 2.5).findFirst().orElse(null) : null;
-            int avance = cerca == null ? 0 : progreso.getOrDefault(id, 0) + 1;
-            if (avance >= TRABAJO) {
-                avance = 0;
-                mias.remove(cerca);
-                if (rol == Rol.ASESINO) monedas.merge(id, 15, Integer::sum);
-                else {
-                    monedas.merge(id, 25, Integer::sum);
-                    cordura.put(id, Math.min(100, cordura.getOrDefault(id, 100.0) + 35));
-                }
-                p.connection.send(new ClientboundSetActionBarTextPacket(
-                        texto("✔ Misión completada", ChatFormatting.GREEN)));
+            // Agacharse una vez junto al punto abre su minijuego.
+            boolean agachado = p.isShiftKeyDown();
+            if (agachado && agachados.add(id) && !abiertas.containsKey(id)) {
+                mias.stream().filter(m -> p.position().distanceTo(m.pos()) <= 2.5).findFirst().ifPresent(m -> {
+                    abiertas.put(id, new Tarea(m, ticks));
+                    ServerPlayNetworking.send(p, new AbrirMision(m.mision().ordinal()));
+                });
             }
-            progreso.put(id, avance);
+            if (!agachado) agachados.remove(id);
+            Tarea tarea = abiertas.get(id);
+            if (tarea != null) {
+                if (p.position().distanceTo(tarea.punto().pos()) > 3.5) cerrarMision(p);
+                else animar(p, tarea.punto().mision());
+            }
 
             if (rol == Rol.ASESINO && ticks % 300 == 0) monedas.merge(id, 5, Integer::sum);
             // Sin puntos de misión marcados no se pierde cordura.
@@ -350,7 +356,7 @@ public class Partida {
             if (ticks % 2 == 0) {
                 ServerPlayNetworking.send(p, new Estado(rol.ordinal(),
                         (int) Math.ceil(cordura.getOrDefault(id, 100.0)), monedas.getOrDefault(id, 0),
-                        avance, List.copyOf(mias)));
+                        0, List.copyOf(mias)));
             }
         }
         // Fuera del recorrido: una muerte puede terminar la ronda.
@@ -361,8 +367,67 @@ public class Partida {
         }
     }
 
+    /** El cliente terminó o cerró su minijuego. */
+    void finMision(ServerPlayer p, boolean completada) {
+        UUID id = p.getUUID();
+        Tarea tarea = abiertas.remove(id);
+        quitarHerramientas(p);
+        if (tarea == null || !completada || !vivo(id) || ticks - tarea.inicio() < 15) return;
+        if (p.position().distanceTo(tarea.punto().pos()) > 3.5) return;
+        if (!misiones.getOrDefault(id, new ArrayList<>()).remove(tarea.punto())) return;
+        if (roles.get(id) == Rol.ASESINO) monedas.merge(id, 15, Integer::sum);
+        else {
+            monedas.merge(id, 25, Integer::sum);
+            cordura.put(id, Math.min(100, cordura.getOrDefault(id, 100.0) + 35));
+        }
+        p.connection.send(new ClientboundSetActionBarTextPacket(texto("✔ Misión completada", ChatFormatting.GREEN)));
+    }
+
+    private void cerrarMision(ServerPlayer p) {
+        if (abiertas.remove(p.getUUID()) != null) ServerPlayNetworking.send(p, new AbrirMision(-1));
+        quitarHerramientas(p);
+    }
+
+    private static void quitarHerramientas(ServerPlayer p) {
+        quitar(p, Armas.TRAPEADOR);
+        quitar(p, Armas.LLAVE_INGLESA);
+        quitar(p, Armas.SARTEN);
+        quitar(p, Armas.TABLILLA);
+    }
+
+    /** Lo que ven los demás: herramienta en la mano izquierda, brazo en movimiento, sonido y partículas. */
+    private void animar(ServerPlayer p, Mision mision) {
+        Item herramienta = switch (mision) {
+            case MOTOR -> Armas.LLAVE_INGLESA;
+            case TRAPEAR -> Armas.TRAPEADOR;
+            case COCINAR -> Armas.SARTEN;
+            case CARGA -> Armas.TABLILLA;
+            default -> null;
+        };
+        if (herramienta != null && p.getOffhandItem().getItem() != herramienta) {
+            p.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(herramienta));
+        }
+        if (ticks % 8 != 0 || mision == Mision.DORMIR) return;
+        p.swing(InteractionHand.OFF_HAND, true);
+        ServerLevel mundo = (ServerLevel) p.level();
+        Vec3 frente = p.position().add(p.getViewVector(1.0F).multiply(1, 0, 1).scale(0.9));
+        var particula = switch (mision) {
+            case TRAPEAR -> ParticleTypes.SPLASH;
+            case COCINAR -> ParticleTypes.CAMPFIRE_COSY_SMOKE;
+            case MOTOR -> ParticleTypes.CRIT;
+            case RADIO -> ParticleTypes.NOTE;
+            default -> null;
+        };
+        if (particula != null) {
+            double alto = mision == Mision.TRAPEAR ? 0.1 : 1.1;
+            mundo.sendParticles(particula, frente.x, frente.y + alto, frente.z, 5, 0.2, 0.1, 0.2, 0.01);
+        }
+    }
+
     private static boolean esArma(ItemStack s) {
-        return s.getItem() == Armas.REVOLVER || s.getItem() == Armas.CUCHILLO;
+        Item i = s.getItem();
+        return i == Armas.REVOLVER || i == Armas.CUCHILLO || i == Armas.TRAPEADOR
+                || i == Armas.LLAVE_INGLESA || i == Armas.SARTEN || i == Armas.TABLILLA;
     }
 
     /** Deja el objeto solo en la primera casilla, o lo quita si no corresponde. */

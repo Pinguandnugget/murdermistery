@@ -21,6 +21,10 @@ import java.util.function.Function;
 final class Armas {
     static final Item REVOLVER = registrar("revolver", ItemRevolver::new);
     static final Item CUCHILLO = registrar("cuchillo", ItemCuchillo::new);
+    static final Item TRAPEADOR = registrar("trapeador", Item::new);
+    static final Item LLAVE_INGLESA = registrar("llave_inglesa", Item::new);
+    static final Item SARTEN = registrar("sarten", Item::new);
+    static final Item TABLILLA = registrar("tablilla", Item::new);
     static final double ALCANCE = 40;
     static final double ALCANCE_CUCHILLO = 3.2;
 

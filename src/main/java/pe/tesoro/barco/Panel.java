@@ -51,6 +51,10 @@ final class Panel {
             escribir(g, FLECHAS[i] + " " + p.mision().nombre + " · " + metros + "m",
                     Fuentes.TEXTO, x + 6, fila, CREMA);
             fila += 12;
+            if (mc.player.position().distanceTo(p.pos()) <= 2.5) {
+                escribir(g, "Agáchate para empezar", Fuentes.TEXTO,
+                        g.guiWidth() / 2 - 56, g.guiHeight() / 2 + 14, ORO);
+            }
         }
 
         if (e.progreso() > 0) {
