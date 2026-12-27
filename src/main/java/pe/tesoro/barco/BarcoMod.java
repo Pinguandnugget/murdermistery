@@ -10,11 +10,14 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
 
 public class BarcoMod implements ModInitializer {
     private final Partida partida = new Partida();
@@ -23,8 +26,25 @@ public class BarcoMod implements ModInitializer {
     public void onInitialize() {
         ServerTickEvents.END_SERVER_TICK.register(partida::tick);
 
+        Armas.iniciar();
+
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
-                !(entity instanceof ServerPlayer p && partida.participa(p.getUUID()) && partida.enGracia()));
+                !(entity instanceof ServerPlayer p) || partida.permitirDanio(p, source.getEntity()));
+
+        UseItemCallback.EVENT.register((player, level, hand) -> {
+            if (player.getItemInHand(hand).getItem() != Armas.REVOLVER) return InteractionResult.PASS;
+            if (player instanceof ServerPlayer p) partida.disparar(p);
+            return InteractionResult.SUCCESS;
+        });
+
+        AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
+            if (player.getItemInHand(hand).getItem() != Armas.CUCHILLO) return InteractionResult.PASS;
+            if (player instanceof ServerPlayer p && entity instanceof ServerPlayer victima) {
+                partida.apunalar(p, victima);
+                return InteractionResult.SUCCESS;
+            }
+            return InteractionResult.PASS;
+        });
 
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             if (entity instanceof ServerPlayer p) partida.eliminar(p.level().getServer(), p);
@@ -55,6 +75,8 @@ public class BarcoMod implements ModInitializer {
                         .then(numero("min", 2, n -> partida.minimo = n))
                         .then(numero("asesinos", 1, n -> partida.asesinos = n))
                         .then(numero("cuidadores", 0, n -> partida.cuidadores = n))
+                        .then(numero("cooldown_revolver", 1, n -> partida.cooldownRevolver = n * 20))
+                        .then(numero("cooldown_cuchillo", 1, n -> partida.cooldownCuchillo = n * 20))
                         .then(admin("modo")
                                 .then(literal("sintiempo").executes(c -> modo(c.getSource(), false)))
                                 .then(literal("evacuacion").executes(c -> modo(c.getSource(), true))))
@@ -70,7 +92,7 @@ public class BarcoMod implements ModInitializer {
     }
 
     private LiteralArgumentBuilder<CommandSourceStack> numero(String nombre, int minimo, IntConsumer guardar) {
-        return admin(nombre).then(argument("n", IntegerArgumentType.integer(minimo, 16)).executes(c -> {
+        return admin(nombre).then(argument("n", IntegerArgumentType.integer(minimo, 120)).executes(c -> {
             if (partida.enCurso()) {
                 decir(c.getSource(), "Cambia las opciones entre rondas.");
                 return 0;

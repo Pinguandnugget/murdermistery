@@ -1,7 +1,7 @@
-# El Tesoro del Barco (0.1.0, base)
+# El Tesoro del Barco (0.2.0, armas)
 
-Mod de Fabric para Minecraft 26.2. Esta etapa incluye roles, rondas y victorias.
-Solo hace falta instalarlo en el servidor, junto con Fabric API.
+Mod de Fabric para Minecraft 26.2. Incluye roles, rondas, victorias, revólver y cuchillo.
+Hay que instalarlo en el servidor y en todos los jugadores, junto con Fabric API.
 
 ## Comandos
 - `/barco listo` y `/barco salir`: unirse o salir de la ronda.
@@ -11,3 +11,7 @@ Solo hace falta instalarlo en el servidor, junto con Fabric API.
 
 Prueba rápida con 2 cuentas: `/barco min 2`, ambos `/barco listo`.
 La ronda empieza sola. Las opciones se reinician al apagar el servidor.
+
+## Armas
+- Revólver: clic derecho. Cuchillo: clic izquierdo sobre un jugador.
+- `/barco cooldown_revolver <segundos>` y `/barco cooldown_cuchillo <segundos>`.

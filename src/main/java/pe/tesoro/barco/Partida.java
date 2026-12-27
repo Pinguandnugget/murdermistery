@@ -8,6 +8,10 @@ import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 
@@ -21,7 +25,14 @@ public class Partida {
     int asesinos = 1;
     int cuidadores = 1;
     boolean evacuacion = false;
+    int cooldownRevolver = 8 * 20;
+    int cooldownCuchillo = 30 * 20;
     Vec3 bote = null;
+
+    private final Set<UUID> armados = new HashSet<>();
+    private final Set<UUID> vetados = new HashSet<>();
+    private final List<ItemEntity> caidos = new ArrayList<>();
+    private boolean golpeDeArma = false;
 
     private final Set<UUID> listos = new LinkedHashSet<>();
     private final Map<UUID, Rol> roles = new LinkedHashMap<>();
@@ -69,6 +80,8 @@ public class Partida {
         roles.clear();
         nombres.clear();
         muertos.clear();
+        armados.clear();
+        vetados.clear();
         for (int i = 0; i < jugadores.size(); i++) {
             ServerPlayer p = jugadores.get(i);
             Rol rol = i < asesinos ? Rol.ASESINO : i < asesinos + cuidadores ? Rol.CUIDADOR : Rol.TRIPULANTE;
@@ -76,6 +89,8 @@ public class Partida {
             nombres.put(p.getUUID(), p.getName().getString());
             p.setGameMode(GameType.ADVENTURE);
             p.setHealth(p.getMaxHealth());
+            p.getInventory().clearContent();
+            if (rol == Rol.CUIDADOR) armados.add(p.getUUID());
             titulo(p, texto("⚓ " + rol.nombre + " ⚓", rol.color), texto(rol.objetivo, ChatFormatting.WHITE));
         }
         for (ServerPlayer p : jugadores) {
@@ -94,6 +109,7 @@ public class Partida {
     void tick(MinecraftServer server) {
         if (!enCurso) return;
         ticks++;
+        controlarArmas(server);
         if (!evacuacion) return;
         int restante = DURACION - ticks;
         if (restante % 20 == 0 && restante > 0) {
@@ -127,6 +143,9 @@ public class Partida {
     void eliminar(MinecraftServer server, ServerPlayer p) {
         listos.remove(p.getUUID());
         if (!enCurso || !participa(p.getUUID()) || !muertos.add(p.getUUID())) return;
+        if (armados.remove(p.getUUID())) soltarRevolver(p);
+        quitar(p, Armas.REVOLVER);
+        quitar(p, Armas.CUCHILLO);
         p.setGameMode(GameType.SPECTATOR);
 
         long asesinosVivos = roles.entrySet().stream()
@@ -151,11 +170,142 @@ public class Partida {
         }
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             titulo(p, texto(resultado, color), texto("Revisa el chat para ver los roles", ChatFormatting.GRAY));
-            if (participa(p.getUUID())) p.setGameMode(GameType.ADVENTURE);
+            if (participa(p.getUUID())) {
+                quitar(p, Armas.REVOLVER);
+                quitar(p, Armas.CUCHILLO);
+                p.setGameMode(GameType.ADVENTURE);
+            }
         }
+        caidos.forEach(ItemEntity::discard);
+        caidos.clear();
+        armados.clear();
+        vetados.clear();
         listos.clear();
         roles.clear();
         muertos.clear();
+    }
+
+    private boolean vivo(UUID id) {
+        return enCurso && participa(id) && !muertos.contains(id);
+    }
+
+    /** Daño permitido entre jugadores de la ronda: solo el de las armas. */
+    boolean permitirDanio(ServerPlayer victima, Object atacante) {
+        if (!enCurso || !participa(victima.getUUID())) return true;
+        if (enGracia()) return false;
+        return !(atacante instanceof ServerPlayer) || golpeDeArma;
+    }
+
+    void disparar(ServerPlayer p) {
+        ItemStack arma = p.getMainHandItem();
+        if (!vivo(p.getUUID()) || !armados.contains(p.getUUID()) || p.getCooldowns().isOnCooldown(arma)) return;
+        if (enGracia()) {
+            p.sendSystemMessage(texto("Aún no se puede disparar.", ChatFormatting.GRAY));
+            return;
+        }
+        p.getCooldowns().addCooldown(arma, cooldownRevolver);
+        ServerPlayer victima = Armas.disparar(p);
+        if (victima == null || !vivo(victima.getUUID())) return;
+        boolean inocente = roles.get(victima.getUUID()) != Rol.ASESINO;
+        if (inocente) {
+            armados.remove(p.getUUID());
+            vetados.add(p.getUUID());
+            quitar(p, Armas.REVOLVER);
+            soltarRevolver(p);
+            titulo(p, texto("Mataste a un inocente", ChatFormatting.RED),
+                    texto("No podrás volver a usar el revólver", ChatFormatting.GRAY));
+        }
+        matar(p, victima);
+    }
+
+    void apunalar(ServerPlayer p, ServerPlayer victima) {
+        ItemStack arma = p.getMainHandItem();
+        if (!vivo(p.getUUID()) || !vivo(victima.getUUID()) || roles.get(p.getUUID()) != Rol.ASESINO) return;
+        if (enGracia() || p.getCooldowns().isOnCooldown(arma)) return;
+        p.getCooldowns().addCooldown(arma, cooldownCuchillo);
+        matar(p, victima);
+    }
+
+    private void matar(ServerPlayer autor, ServerPlayer victima) {
+        ServerLevel mundo = (ServerLevel) victima.level();
+        golpeDeArma = true;
+        try {
+            victima.hurtServer(mundo, mundo.damageSources().playerAttack(autor), 1000F);
+        } finally {
+            golpeDeArma = false;
+        }
+    }
+
+    private void soltarRevolver(ServerPlayer p) {
+        ItemEntity arma = new ItemEntity(p.level(), p.getX(), p.getY() + 0.5, p.getZ(),
+                new ItemStack(Armas.REVOLVER));
+        arma.setDeltaMovement(Vec3.ZERO);
+        arma.setNeverPickUp();
+        arma.setUnlimitedLifetime();
+        arma.setInvulnerable(true);
+        arma.setGlowingTag(true);
+        p.level().addFreshEntity(arma);
+        caidos.add(arma);
+    }
+
+    /** Mantiene cada arma con su dueño y entrega los revólveres caídos. */
+    private void controlarArmas(MinecraftServer server) {
+        for (Map.Entry<UUID, Rol> e : roles.entrySet()) {
+            ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
+            if (p == null || muertos.contains(e.getKey())) continue;
+            fijar(p, Armas.REVOLVER, armados.contains(e.getKey()));
+            fijar(p, Armas.CUCHILLO, e.getValue() == Rol.ASESINO);
+            // Borra la copia que queda en el suelo si alguien intenta tirar su arma.
+            for (ItemEntity suelta : p.level().getEntitiesOfClass(ItemEntity.class,
+                    p.getBoundingBox().inflate(6), i -> esArma(i.getItem()) && !caidos.contains(i))) {
+                suelta.discard();
+            }
+        }
+        for (ItemEntity arma : new ArrayList<>(caidos)) {
+            if (!arma.isAlive()) {
+                caidos.remove(arma);
+                continue;
+            }
+            for (Map.Entry<UUID, Rol> e : roles.entrySet()) {
+                UUID id = e.getKey();
+                if (e.getValue() == Rol.ASESINO || muertos.contains(id)
+                        || vetados.contains(id) || armados.contains(id)) continue;
+                ServerPlayer p = server.getPlayerList().getPlayer(id);
+                if (p == null || p.level() != arma.level() || p.distanceTo(arma) > 1.5F) continue;
+                e.setValue(Rol.CUIDADOR);
+                armados.add(id);
+                arma.discard();
+                caidos.remove(arma);
+                titulo(p, texto("⚓ CUIDADOR ⚓", ChatFormatting.GOLD),
+                        texto("Recogiste el revólver", ChatFormatting.WHITE));
+                break;
+            }
+        }
+    }
+
+    private static boolean esArma(ItemStack s) {
+        return s.getItem() == Armas.REVOLVER || s.getItem() == Armas.CUCHILLO;
+    }
+
+    /** Deja el objeto solo en la primera casilla, o lo quita si no corresponde. */
+    private static void fijar(ServerPlayer p, Item item, boolean loTiene) {
+        if (p.containerMenu.getCarried().getItem() == item) p.containerMenu.setCarried(ItemStack.EMPTY);
+        var inv = p.getInventory();
+        if (!loTiene) {
+            quitar(p, item);
+            return;
+        }
+        for (int i = 1; i < inv.getContainerSize(); i++) {
+            if (inv.getItem(i).getItem() == item) inv.setItem(i, ItemStack.EMPTY);
+        }
+        if (inv.getItem(0).getItem() != item) inv.setItem(0, new ItemStack(item));
+    }
+
+    private static void quitar(ServerPlayer p, Item item) {
+        var inv = p.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            if (inv.getItem(i).getItem() == item) inv.setItem(i, ItemStack.EMPTY);
+        }
     }
 
     static Component texto(String s, ChatFormatting color) {
