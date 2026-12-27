@@ -11,7 +11,8 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
-import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -31,19 +32,19 @@ public class BarcoMod implements ModInitializer {
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
                 !(entity instanceof ServerPlayer p) || partida.permitirDanio(p, source.getEntity()));
 
-        UseItemCallback.EVENT.register((player, level, hand) -> {
-            if (player.getItemInHand(hand).getItem() != Armas.REVOLVER) return InteractionResult.PASS;
-            if (player instanceof ServerPlayer p) partida.disparar(p);
-            return InteractionResult.SUCCESS;
-        });
+        PayloadTypeRegistry.serverboundPlay().register(Disparo.TIPO, Disparo.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Disparo.TIPO,
+                (aviso, contexto) -> partida.disparar(contexto.player()));
 
+        Armas.alApunalar = p -> {
+            ServerPlayer victima = Armas.objetivo(p, Armas.ALCANCE_CUCHILLO);
+            if (victima != null) partida.apunalar(p, victima);
+        };
+
+        // Las armas no golpean: se usan con sus propios controles.
         AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
-            if (player.getItemInHand(hand).getItem() != Armas.CUCHILLO) return InteractionResult.PASS;
-            if (player instanceof ServerPlayer p && entity instanceof ServerPlayer victima) {
-                partida.apunalar(p, victima);
-                return InteractionResult.SUCCESS;
-            }
-            return InteractionResult.PASS;
+            var arma = player.getItemInHand(hand).getItem();
+            return arma == Armas.REVOLVER || arma == Armas.CUCHILLO ? InteractionResult.FAIL : InteractionResult.PASS;
         });
 
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {

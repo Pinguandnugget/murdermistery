@@ -13,5 +13,6 @@ Prueba rápida con 2 cuentas: `/barco min 2`, ambos `/barco listo`.
 La ronda empieza sola. Las opciones se reinician al apagar el servidor.
 
 ## Armas
-- Revólver: clic derecho. Cuchillo: clic izquierdo sobre un jugador.
+- Revólver: clic derecho para apuntar, izquierdo para disparar.
+- Cuchillo: mantén clic derecho 1 segundo y suelta cerca del objetivo.
 - `/barco cooldown_revolver <segundos>` y `/barco cooldown_cuchillo <segundos>`.

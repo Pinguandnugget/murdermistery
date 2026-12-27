@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "pe.tesoro.barco.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["ZoomApuntar"],
+  "injectors": { "defaultRequire": 1 }
+}

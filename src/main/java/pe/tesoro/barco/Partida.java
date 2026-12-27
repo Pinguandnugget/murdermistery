@@ -103,6 +103,12 @@ public class Partida {
         }
         enCurso = true;
         ticks = 0;
+        // Entrega las armas ya, con el gris de la tregua bajando.
+        controlarArmas(server);
+        for (ServerPlayer p : jugadores) {
+            p.getCooldowns().addCooldown(new ItemStack(Armas.REVOLVER), GRACIA);
+            p.getCooldowns().addCooldown(new ItemStack(Armas.CUCHILLO), GRACIA);
+        }
         return null;
     }
 
@@ -199,10 +205,7 @@ public class Partida {
     void disparar(ServerPlayer p) {
         ItemStack arma = p.getMainHandItem();
         if (!vivo(p.getUUID()) || !armados.contains(p.getUUID()) || p.getCooldowns().isOnCooldown(arma)) return;
-        if (enGracia()) {
-            p.sendSystemMessage(texto("Aún no se puede disparar.", ChatFormatting.GRAY));
-            return;
-        }
+        if (arma.getItem() != Armas.REVOLVER || enGracia()) return;
         p.getCooldowns().addCooldown(arma, cooldownRevolver);
         ServerPlayer victima = Armas.disparar(p);
         if (victima == null || !vivo(victima.getUUID())) return;

@@ -19,3 +19,12 @@ jobs:
         with:
           name: mod-el-tesoro-del-barco
           path: build/libs/*.jar
+      - name: Comprobar el método del zoom
+        run: |
+          clase=net/minecraft/client/player/AbstractClientPlayer
+          for j in $(find ~/.gradle .gradle -name '*.jar'); do
+            if unzip -l "$j" | grep -q "$clase.class"; then
+              javap -p -cp "$j" ${clase//\//.} | grep getFieldOfViewModifier && exit 0
+            fi
+          done
+          exit 1
