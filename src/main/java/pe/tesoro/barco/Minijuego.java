@@ -28,6 +28,14 @@ class Minijuego extends Screen {
     private int dial = 0, sintonia = 0;
     private final int cajas = 5 + azar.nextInt(8);
     private double comido = 0;
+    private int errores = 0, destello = 0, reloj = 400;
+    private int pesadillaX, pesadillaY, pesadilla = 0;
+
+    private void fallar() {
+        errores++;
+        destello = 10;
+        ClientPlayNetworking.send(new Fallo());
+    }
 
     Minijuego(Mision mision) {
         super(Component.literal(mision.nombre));
@@ -50,6 +58,7 @@ class Minijuego extends Screen {
     @Override
     public void tick() {
         ticks++;
+        if (destello > 0) destello--;
         if (ganado > 0) {
             if (++ganado > 15) onClose();
             return;
@@ -58,13 +67,22 @@ class Minijuego extends Screen {
             case RADIO -> {
                 sintonia = Math.abs(dial - meta) <= 3 ? sintonia + 1 : 0;
                 if (sintonia >= 30) ganar();
+                else if (--reloj <= 0) {
+                    reloj = 400;
+                    fallar();
+                }
             }
             case COMER -> {
                 if (pulsando && sobre(W / 2 - 40, 55, 80, 70)) comido += 1.25;
                 if (comido >= 100) ganar();
             }
             case DORMIR -> {
-                if (ticks >= 160) ganar();
+                if (ticks == 30 || ticks == 80 || ticks == 130) {
+                    pesadilla = 30;
+                    pesadillaX = 20 + azar.nextInt(W - 90);
+                    pesadillaY = 45 + azar.nextInt(70);
+                } else if (pesadilla > 0 && --pesadilla == 0) fallar();
+                if (ticks >= 180) ganar();
             }
             default -> {}
         }
@@ -110,8 +128,13 @@ class Minijuego extends Screen {
             case RADIO -> moverDial();
             case CARGA -> {
                 for (int i = 0; i < 8; i++) {
-                    if (sobre(14 + i * 27, 130, 24, 18) && i + 5 == cajas) ganar();
+                    if (!sobre(14 + i * 27, 130, 24, 18)) continue;
+                    if (i + 5 == cajas) ganar();
+                    else fallar();
                 }
+            }
+            case DORMIR -> {
+                if (pesadilla > 0 && sobre(pesadillaX, pesadillaY, 70, 22)) pesadilla = 0;
             }
             default -> {}
         }
@@ -131,9 +154,15 @@ class Minijuego extends Screen {
         mx = e.x();
         my = e.y();
         pulsando = false;
+        if (mision == Mision.COMER && comido > 5 && comido < 100 && ganado == 0) {
+            comido = 0;
+            fallar();
+        }
         if (mision == Mision.MOTOR && cable >= 0) {
             for (int j = 0; j < 4; j++) {
-                if (destinos.get(j) == cable && sobre(W - 54, 40 + j * 27, 40, 16)) unidos[cable] = true;
+                if (!sobre(W - 54, 40 + j * 27, 40, 16)) continue;
+                if (destinos.get(j) == cable) unidos[cable] = true;
+                else fallar();
             }
             cable = -1;
             if (unidos[0] && unidos[1] && unidos[2] && unidos[3]) ganar();
@@ -150,6 +179,9 @@ class Minijuego extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float parcial) {
         mx = mouseX;
         my = mouseY;
+        // Entrada deslizándose desde abajo.
+        double avance = Math.min(1, (ticks + parcial) / 7.0);
+        y = (height - H) / 2 + (int) ((1 - avance) * (1 - avance) * 90);
         Arte.pintar(g, "fondo", x, y, W, H, 240, 160);
         texto(g, "⚓ " + mision.nombre, Fuentes.TITULO, 16, 9, 0xFF0B1D3A);
 
@@ -161,6 +193,8 @@ class Minijuego extends Screen {
             case DORMIR -> dormir(g);
             default -> {}
         }
+        texto(g, "✘ " + errores + "/2", Fuentes.TEXTO, W - 42, 11, 0xFF8A1C14);
+        if (destello > 0) g.fill(x + 5, y + 26, x + W - 5, y + H - 5, (destello * 12 << 24) | 0xE02020);
         if (ganado > 0) {
             g.fill(x + 40, y + 65, x + W - 40, y + 95, 0xF0123D2E);
             texto(g, "✔ ¡Listo!", Fuentes.TITULO, W / 2 - 30, 73, VERDE);
@@ -191,7 +225,7 @@ class Minijuego extends Screen {
     }
 
     private void radio(GuiGraphicsExtractor g) {
-        texto(g, "Mueve el dial hasta oír clara la señal", Fuentes.TEXTO, 14, 30, CREMA);
+        texto(g, "Sintoniza antes de " + reloj / 20 + " s", Fuentes.TEXTO, 14, 30, CREMA);
         double claro = Math.max(0, 1 - Math.abs(dial - meta) / 40.0);
         for (int i = 0; i < 40; i++) {
             int alto = (int) (3 + claro * 14 * Math.abs(Math.sin(i * 0.5 + ticks * 0.3))
@@ -219,7 +253,7 @@ class Minijuego extends Screen {
     }
 
     private void comer(GuiGraphicsExtractor g) {
-        texto(g, "Mantén el clic sobre el plato", Fuentes.TEXTO, 14, 30, CREMA);
+        texto(g, "Mantén el clic sin soltar", Fuentes.TEXTO, 14, 30, CREMA);
         int cx = x + W / 2, cy = y + 90;
         Arte.pintar(g, "plato", cx - 56, cy - 40, 112, 87, 90, 70);
         double queda = 1 - comido / 100;
@@ -229,13 +263,19 @@ class Minijuego extends Screen {
     }
 
     private void dormir(GuiGraphicsExtractor g) {
-        texto(g, "Descansando...", Fuentes.TEXTO, 14, 30, CREMA);
+        texto(g, "Haz clic en las pesadillas", Fuentes.TEXTO, 14, 30, CREMA);
         int oscuro = Math.min(200, ticks * 2);
         g.fill(x + 8, y + 40, x + W - 8, y + H - 16, (oscuro << 24) | 0x050818);
         for (int i = 0; i < 3; i++) {
             texto(g, "Z", Fuentes.TITULO, 90 + i * 24, 100 - i * 18 - (ticks / 4 + i * 3) % 8, CREMA);
         }
-        g.fill(x + 40, y + 148, x + 40 + Math.min(160, ticks), y + 153, VERDE);
+        if (pesadilla > 0) {
+            int px = x + pesadillaX, py = y + pesadillaY;
+            g.fill(px - 2, py - 2, px + 72, py + 24, ORO);
+            g.fill(px, py, px + 70, py + 22, 0xFF8A1C3A);
+            texto(g, "¡Pesadilla!", Fuentes.TEXTO, pesadillaX + 10, pesadillaY + 6, CREMA);
+        }
+        g.fill(x + 30, y + 148, x + 30 + Math.min(180, ticks), y + 153, VERDE);
     }
 
     private void texto(GuiGraphicsExtractor g, String s, FontDescription fuente, int rx, int ry, int color) {

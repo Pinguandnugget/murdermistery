@@ -37,6 +37,10 @@ public class Partida {
     private final Map<UUID, Tarea> abiertas = new HashMap<>();
     private final Set<UUID> agachados = new HashSet<>();
     private final Escenas escenas = new Escenas();
+    private static final int ESPERA = 30 * 20;
+    private static final int LIMITE_BARRIDO = 20 * 20;
+    private final Map<String, Integer> fallos = new HashMap<>();
+    private final Map<String, Integer> libreEn = new HashMap<>();
     private final Map<UUID, Double> cordura = new HashMap<>();
     private final Map<UUID, Integer> monedas = new HashMap<>();
     private final Map<UUID, List<Mapa.Punto>> misiones = new HashMap<>();
@@ -100,6 +104,8 @@ public class Partida {
         misiones.clear();
         abiertas.clear();
         agachados.clear();
+        fallos.clear();
+        libreEn.clear();
         for (int i = 0; i < jugadores.size(); i++) {
             ServerPlayer p = jugadores.get(i);
             Rol rol = i < asesinos ? Rol.ASESINO : i < asesinos + cuidadores ? Rol.CUIDADOR : Rol.TRIPULANTE;
@@ -313,7 +319,7 @@ public class Partida {
     }
 
     private static void ocultarPanel(ServerPlayer p) {
-        ServerPlayNetworking.send(p, new Estado(-1, 0, 0, 0, List.of()));
+        ServerPlayNetworking.send(p, new Estado(-1, 0, 0, 0, List.of(), List.of()));
     }
 
     /** Cordura, monedas y avance de misiones de cada jugador vivo. */
@@ -347,7 +353,22 @@ public class Partida {
                 if (p.position().distanceTo(tarea.punto().pos()) > alcance(m)) cerrarMision(p);
                 else if (m == Mision.COCINAR) {
                     if (escenas.tickCocina(p)) finMision(p, true);
-                } else if (m != Mision.TRAPEAR) animar(p, m);
+                } else if (m == Mision.TRAPEAR) {
+                    escenas.tickBarrido(p);
+                    int usado = ticks - tarea.inicio();
+                    if (usado >= LIMITE_BARRIDO) {
+                        abiertas.put(id, new Tarea(tarea.punto(), ticks));
+                        fallar(p);
+                        if (abiertas.containsKey(id)) { // primer fallo: otra oportunidad
+                            escenas.limpiar(p);
+                            escenas.esparcirBasura(p, tarea.punto().pos());
+                        }
+                    } else if (usado % 20 == 0) {
+                        p.connection.send(new ClientboundSetActionBarTextPacket(texto(
+                                "Mantén clic derecho para barrer · " + (LIMITE_BARRIDO - usado) / 20 + " s",
+                                ChatFormatting.GOLD)));
+                    }
+                } else animar(p, m);
             }
 
             if (rol == Rol.ASESINO && ticks % 300 == 0) monedas.merge(id, 5, Integer::sum);
@@ -360,7 +381,8 @@ public class Partida {
             if (ticks % 2 == 0) {
                 ServerPlayNetworking.send(p, new Estado(rol.ordinal(),
                         (int) Math.ceil(cordura.getOrDefault(id, 100.0)), monedas.getOrDefault(id, 0),
-                        0, List.copyOf(mias)));
+                        0, List.copyOf(mias),
+                        mias.stream().map(m -> segundosDeEspera(id, m.mision())).toList()));
             }
         }
         // Fuera del recorrido: una muerte puede terminar la ronda.
@@ -373,7 +395,29 @@ public class Partida {
 
     private static double alcance(Mision m) { return m == Mision.TRAPEAR ? 4.5 : 3.5; }
 
+    private int segundosDeEspera(UUID id, Mision m) {
+        return Math.max(0, (libreEn.getOrDefault(id + ":" + m, 0) - ticks + 19) / 20);
+    }
+
+    /** Segundo error en la misma misión: fuera del minijuego y 30 segundos de espera. */
+    void fallar(ServerPlayer p) {
+        Tarea tarea = abiertas.get(p.getUUID());
+        if (tarea == null) return;
+        String clave = p.getUUID() + ":" + tarea.punto().mision();
+        if (fallos.merge(clave, 1, Integer::sum) < 2) {
+            p.connection.send(new ClientboundSetActionBarTextPacket(
+                    texto("✘ Fallo 1 de 2", ChatFormatting.RED)));
+            return;
+        }
+        fallos.remove(clave);
+        libreEn.put(clave, ticks + ESPERA);
+        cerrarMision(p);
+        p.connection.send(new ClientboundSetActionBarTextPacket(
+                texto("✘ Fallaste. Vuelve a intentarlo en 30 s", ChatFormatting.RED)));
+    }
+
     private void abrirMision(ServerPlayer p, Mapa.Punto punto) {
+        if (segundosDeEspera(p.getUUID(), punto.mision()) > 0) return;
         abiertas.put(p.getUUID(), new Tarea(punto, ticks));
         if (punto.mision() == Mision.TRAPEAR) {
             escenas.esparcirBasura(p, punto.pos());
@@ -394,7 +438,9 @@ public class Partida {
 
     void voltear(ServerPlayer p, boolean acierto) {
         Tarea tarea = abiertas.get(p.getUUID());
-        if (acierto && tarea != null && tarea.punto().mision() == Mision.COCINAR) escenas.voltear(p);
+        if (tarea == null || tarea.punto().mision() != Mision.COCINAR) return;
+        if (acierto) escenas.voltear(p);
+        else fallar(p);
     }
 
     private static void elegirCasilla(ServerPlayer p, int casilla) {
@@ -411,6 +457,7 @@ public class Partida {
         if (tarea == null || !completada || !vivo(id) || ticks - tarea.inicio() < 15) return;
         if (p.position().distanceTo(tarea.punto().pos()) > alcance(tarea.punto().mision())) return;
         if (!misiones.getOrDefault(id, new ArrayList<>()).remove(tarea.punto())) return;
+        fallos.remove(id + ":" + tarea.punto().mision());
         if (roles.get(id) == Rol.ASESINO) monedas.merge(id, 15, Integer::sum);
         else {
             monedas.merge(id, 25, Integer::sum);

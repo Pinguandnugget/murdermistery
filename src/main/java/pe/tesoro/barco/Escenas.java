@@ -23,13 +23,19 @@ final class Escenas {
 
     static final class Guiso {
         Display.ItemDisplay sarten, pescado, camara;
-        Vec3 base;
+        Vec3 base, ojoInicial, ojoFinal;
         int edad = 0, vuelo = -1, hechos = 0;
     }
 
     private final Map<UUID, List<Basura>> basuras = new HashMap<>();
     private final Map<UUID, Guiso> guisos = new HashMap<>();
     private final Random azar = new Random();
+    private static final class Escoba {
+        Display.ItemDisplay entidad;
+        int impulso = 0;
+        double fase = 0;
+    }
+    private final Map<UUID, Escoba> escobas = new HashMap<>();
 
     private static Display.ItemDisplay crear(ServerLevel mundo, Vec3 p, String objeto, float giro, float inclinacion) {
         var caja = new AABB(p, p).inflate(0.5);
@@ -59,6 +65,26 @@ final class Escenas {
             if (e != null) lista.add(new Basura(e));
         }
         basuras.put(p.getUUID(), lista);
+        Escoba escoba = new Escoba();
+        escoba.entidad = crear(mundo, p.position().add(0, 1.0, 0), "escoba_mundo", p.getYRot(), -30);
+        escobas.put(p.getUUID(), escoba);
+        tickBarrido(p);
+    }
+
+    /** Mueve la escoba en arco, con las cerdas tocando el suelo. */
+    void tickBarrido(ServerPlayer p) {
+        Escoba e = escobas.get(p.getUUID());
+        if (e == null || e.entidad == null) return;
+        if (e.impulso > 0 || p.isUsingItem()) e.fase += 0.45;
+        if (e.impulso > 0) e.impulso--;
+        float giro = p.getYRot() + (float) (Math.sin(e.fase) * 28);
+        double rad = Math.toRadians(giro);
+        Vec3 frente = new Vec3(-Math.sin(rad), 0, Math.cos(rad));
+        // Inclinada 30 grados: las cerdas quedan a 1,2 bloques y el mango hacia el jugador.
+        Vec3 pos = p.position().add(frente.scale(0.6)).add(0, 1.03, 0);
+        e.entidad.setPos(pos.x, pos.y, pos.z);
+        e.entidad.setYRot(giro);
+        e.entidad.setXRot(-30);
     }
 
     /** Un barrido. Devuelve true cuando ya no queda basura. */
@@ -66,6 +92,8 @@ final class Escenas {
         List<Basura> lista = basuras.get(p.getUUID());
         if (lista == null) return false;
         ServerLevel mundo = (ServerLevel) p.level();
+        Escoba escoba = escobas.get(p.getUUID());
+        if (escoba != null) escoba.impulso = 12;
         Vec3 frente = p.getViewVector(1.0F).multiply(1, 0, 1).normalize();
         Vec3 punto = p.position().add(frente.scale(1.2));
         for (Iterator<Basura> it = lista.iterator(); it.hasNext(); ) {
@@ -76,6 +104,9 @@ final class Escenas {
             b.entidad.setPos(nueva.x, nueva.y, nueva.z);
             mundo.sendParticles(ParticleTypes.POOF, pos.x, pos.y - 0.4, pos.z, 4, 0.15, 0.05, 0.15, 0.01);
             if (--b.vida <= 0) {
+                mundo.sendParticles(ParticleTypes.HAPPY_VILLAGER, pos.x, pos.y - 0.3, pos.z, 8, 0.25, 0.2, 0.25, 0.02);
+                mundo.playSound(null, pos.x, pos.y, pos.z,
+                        SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 0.4F, 1.6F);
                 b.entidad.discard();
                 it.remove();
             }
@@ -97,7 +128,9 @@ final class Escenas {
         float incl = (float) -Math.toDegrees(Math.atan2(mira.y, Math.hypot(mira.x, mira.z)));
         g.sarten = crear(mundo, g.base, "sarten_fuego", p.getYRot(), 0);
         g.pescado = crear(mundo, g.base.add(0, 0.05, 0), "pescado", p.getYRot(), 0);
-        g.camara = crear(mundo, ojo, null, giro, incl);
+        g.ojoFinal = ojo;
+        g.ojoInicial = ojo.add(ojo.subtract(g.base).scale(0.8)).add(0, 0.3, 0);
+        g.camara = crear(mundo, g.ojoInicial, null, giro, incl);
         guisos.put(p.getUUID(), g);
     }
 
@@ -114,15 +147,31 @@ final class Escenas {
         g.edad++;
         // La cámara se activa cuando el cliente ya recibió la entidad.
         if (g.edad == 4 && g.camara != null) p.connection.send(new ClientboundSetCameraPacket(g.camara));
+        if (g.camara != null && g.edad > 5 && g.edad <= 25) {
+            double a = suave((g.edad - 5) / 20.0);
+            Vec3 c = g.ojoInicial.lerp(g.ojoFinal, a);
+            g.camara.setPos(c.x, c.y, c.z);
+        }
         if (g.edad % 6 == 0) {
             mundo.sendParticles(ParticleTypes.SMOKE, g.base.x, g.base.y + 0.1, g.base.z, 2, 0.15, 0.02, 0.15, 0.005);
         }
         if (g.vuelo < 0) return false;
         g.vuelo++;
-        double t = g.vuelo / 30.0;
-        g.pescado.setPos(g.base.x, g.base.y + 0.05 + Math.sin(Math.PI * t) * 0.75, g.base.z);
-        g.pescado.setXRot((float) (t * 360 % 360));
-        if (g.vuelo < 30) return false;
+        double t = g.vuelo / 36.0;
+        if (g.vuelo <= 36) {
+            g.pescado.setPos(g.base.x, g.base.y + 0.05 + Math.sin(Math.PI * t) * 0.8, g.base.z);
+            g.pescado.setXRot((float) (suave(t) * 360 % 360));
+            double sacude = g.vuelo < 8 ? Math.sin(Math.PI * g.vuelo / 8) * 0.18 : 0;
+            g.sarten.setPos(g.base.x, g.base.y + sacude, g.base.z);
+            if (g.vuelo % 3 == 0) {
+                Vec3 q = g.pescado.position();
+                mundo.sendParticles(ParticleTypes.END_ROD, q.x, q.y, q.z, 1, 0.12, 0.05, 0.12, 0.0);
+            }
+            return false;
+        }
+        // Pequeño rebote al caer.
+        g.pescado.setPos(g.base.x, g.base.y + 0.05 + Math.sin(Math.PI * (g.vuelo - 36) / 6.0) * 0.08, g.base.z);
+        if (g.vuelo < 42) return false;
         g.vuelo = -1;
         g.hechos++;
         g.pescado.setXRot(0);
@@ -132,7 +181,11 @@ final class Escenas {
         return g.hechos >= 3;
     }
 
+    private static double suave(double t) { return t * t * (3 - 2 * t); }
+
     void limpiar(ServerPlayer p) {
+        Escoba escoba = escobas.remove(p.getUUID());
+        if (escoba != null && escoba.entidad != null) escoba.entidad.discard();
         List<Basura> lista = basuras.remove(p.getUUID());
         if (lista != null) lista.forEach(b -> b.entidad.discard());
         Guiso g = guisos.remove(p.getUUID());

@@ -43,6 +43,9 @@ public class BarcoMod implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(Volteo.TIPO,
                 (aviso, contexto) -> partida.voltear(contexto.player(), aviso.acierto()));
         Armas.alBarrer = partida::barrer;
+        PayloadTypeRegistry.serverboundPlay().register(Fallo.TIPO, Fallo.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Fallo.TIPO,
+                (aviso, contexto) -> partida.fallar(contexto.player()));
         ServerPlayNetworking.registerGlobalReceiver(Disparo.TIPO,
                 (aviso, contexto) -> partida.disparar(contexto.player()));
 

@@ -25,6 +25,7 @@ final class Armas {
     static final Item BASURA_PAPEL = registrar("basura_papel", Item::new);
     static final Item BASURA_BOTELLA = registrar("basura_botella", Item::new);
     static final Item BASURA_ESPINA = registrar("basura_espina", Item::new);
+    static final Item ESCOBA_MUNDO = registrar("escoba_mundo", Item::new);
     static final Item PESCADO = registrar("pescado", Item::new);
     static final Item SARTEN_FUEGO = registrar("sarten_fuego", Item::new);
     static final Item LLAVE_INGLESA = registrar("llave_inglesa", Item::new);
