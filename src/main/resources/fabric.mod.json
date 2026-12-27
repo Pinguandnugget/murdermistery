@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "tesoro_barco",
+  "version": "${version}",
+  "name": "El Tesoro del Barco",
+  "description": "Murder mystery en un crucero",
+  "environment": "*",
+  "entrypoints": { "main": ["pe.tesoro.barco.BarcoMod"] },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,98 @@
+package pe.tesoro.barco;
+
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import java.util.function.IntConsumer;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.server.level.ServerPlayer;
+
+public class BarcoMod implements ModInitializer {
+    private final Partida partida = new Partida();
+
+    @Override
+    public void onInitialize() {
+        ServerTickEvents.END_SERVER_TICK.register(partida::tick);
+
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
+                !(entity instanceof ServerPlayer p && partida.participa(p.getUUID()) && partida.enGracia()));
+
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+            if (entity instanceof ServerPlayer p) partida.eliminar(p.level().getServer(), p);
+        });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                server.execute(() -> partida.eliminar(server, handler.getPlayer())));
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) ->
+                dispatcher.register(literal("barco")
+                        .then(literal("listo").executes(c -> {
+                            partida.listo(c.getSource().getServer(), c.getSource().getPlayerOrException());
+                            return 1;
+                        }))
+                        .then(literal("salir").executes(c -> {
+                            partida.salir(c.getSource().getServer(), c.getSource().getPlayerOrException());
+                            return 1;
+                        }))
+                        .then(admin("iniciar").executes(c -> {
+                            String error = partida.iniciar(c.getSource().getServer());
+                            if (error != null) decir(c.getSource(), error);
+                            return error == null ? 1 : 0;
+                        }))
+                        .then(admin("parar").executes(c -> {
+                            partida.terminar(c.getSource().getServer(), "RONDA CANCELADA", ChatFormatting.GRAY);
+                            return 1;
+                        }))
+                        .then(numero("min", 2, n -> partida.minimo = n))
+                        .then(numero("asesinos", 1, n -> partida.asesinos = n))
+                        .then(numero("cuidadores", 0, n -> partida.cuidadores = n))
+                        .then(admin("modo")
+                                .then(literal("sintiempo").executes(c -> modo(c.getSource(), false)))
+                                .then(literal("evacuacion").executes(c -> modo(c.getSource(), true))))
+                        .then(admin("bote").executes(c -> {
+                            partida.bote = c.getSource().getPosition();
+                            decir(c.getSource(), "Zona de botes marcada aquí.");
+                            return 1;
+                        }))));
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> admin(String nombre) {
+        return literal(nombre).requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS));
+    }
+
+    private LiteralArgumentBuilder<CommandSourceStack> numero(String nombre, int minimo, IntConsumer guardar) {
+        return admin(nombre).then(argument("n", IntegerArgumentType.integer(minimo, 16)).executes(c -> {
+            if (partida.enCurso()) {
+                decir(c.getSource(), "Cambia las opciones entre rondas.");
+                return 0;
+            }
+            int n = IntegerArgumentType.getInteger(c, "n");
+            guardar.accept(n);
+            decir(c.getSource(), nombre + " = " + n);
+            return 1;
+        }));
+    }
+
+    private int modo(CommandSourceStack source, boolean evacuacion) {
+        if (partida.enCurso()) {
+            decir(source, "Cambia las opciones entre rondas.");
+            return 0;
+        }
+        partida.evacuacion = evacuacion;
+        decir(source, "Modo: " + (evacuacion ? "evacuación" : "sin tiempo"));
+        return 1;
+    }
+
+    private static void decir(CommandSourceStack source, String s) {
+        source.sendSystemMessage(Partida.texto(s, ChatFormatting.GOLD));
+    }
+}
