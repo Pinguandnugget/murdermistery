@@ -5,6 +5,7 @@ import static net.minecraft.commands.Commands.literal;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import java.util.Locale;
 import java.util.function.IntConsumer;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -33,6 +34,7 @@ public class BarcoMod implements ModInitializer {
                 !(entity instanceof ServerPlayer p) || partida.permitirDanio(p, source.getEntity()));
 
         PayloadTypeRegistry.serverboundPlay().register(Disparo.TIPO, Disparo.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Estado.TIPO, Estado.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Disparo.TIPO,
                 (aviso, contexto) -> partida.disparar(contexto.player()));
 
@@ -54,8 +56,22 @@ public class BarcoMod implements ModInitializer {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
                 server.execute(() -> partida.eliminar(server, handler.getPlayer())));
 
-        CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) ->
+        CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> {
+                var mapa = admin("mapa");
+                for (Mision m : Mision.values()) {
+                    mapa.then(literal(m.name().toLowerCase(Locale.ROOT)).executes(c -> {
+                        partida.mapa.agregar(m, c.getSource().getPosition());
+                        decir(c.getSource(), "Punto marcado: " + m.nombre);
+                        return 1;
+                    }));
+                }
+                mapa.then(literal("borrar").executes(c -> {
+                    partida.mapa.borrarMisiones();
+                    decir(c.getSource(), "Se borraron los puntos de misión.");
+                    return 1;
+                }));
                 dispatcher.register(literal("barco")
+                        .then(mapa)
                         .then(literal("listo").executes(c -> {
                             partida.listo(c.getSource().getServer(), c.getSource().getPlayerOrException());
                             return 1;
@@ -82,10 +98,11 @@ public class BarcoMod implements ModInitializer {
                                 .then(literal("sintiempo").executes(c -> modo(c.getSource(), false)))
                                 .then(literal("evacuacion").executes(c -> modo(c.getSource(), true))))
                         .then(admin("bote").executes(c -> {
-                            partida.bote = c.getSource().getPosition();
+                            partida.mapa.bote(c.getSource().getPosition());
                             decir(c.getSource(), "Zona de botes marcada aquí.");
                             return 1;
-                        }))));
+                        })));
+        });
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> admin(String nombre) {

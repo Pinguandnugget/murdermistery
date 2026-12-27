@@ -14,6 +14,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 
 /** Estado y reglas de una ronda. */
 public class Partida {
@@ -27,7 +28,14 @@ public class Partida {
     boolean evacuacion = false;
     int cooldownRevolver = 8 * 20;
     int cooldownCuchillo = 30 * 20;
-    Vec3 bote = null;
+    final Mapa mapa = new Mapa();
+
+    private static final int TRABAJO = 100;
+    private final Map<UUID, Double> cordura = new HashMap<>();
+    private final Map<UUID, Integer> monedas = new HashMap<>();
+    private final Map<UUID, List<Mapa.Punto>> misiones = new HashMap<>();
+    private final Map<UUID, Integer> progreso = new HashMap<>();
+    private final Random azar = new Random();
 
     private final Set<UUID> armados = new HashSet<>();
     private final Set<UUID> vetados = new HashSet<>();
@@ -74,7 +82,7 @@ public class Partida {
         }
         if (jugadores.size() < minimo) return "Faltan jugadores listos: " + jugadores.size() + "/" + minimo;
         if (asesinos + cuidadores > jugadores.size()) return "Hay más roles que jugadores.";
-        if (evacuacion && bote == null) return "Marca primero la zona de botes con /barco bote";
+        if (evacuacion && mapa.bote() == null) return "Marca primero la zona de botes con /barco bote";
 
         Collections.shuffle(jugadores);
         roles.clear();
@@ -82,6 +90,10 @@ public class Partida {
         muertos.clear();
         armados.clear();
         vetados.clear();
+        cordura.clear();
+        monedas.clear();
+        misiones.clear();
+        progreso.clear();
         for (int i = 0; i < jugadores.size(); i++) {
             ServerPlayer p = jugadores.get(i);
             Rol rol = i < asesinos ? Rol.ASESINO : i < asesinos + cuidadores ? Rol.CUIDADOR : Rol.TRIPULANTE;
@@ -116,7 +128,8 @@ public class Partida {
         if (!enCurso) return;
         ticks++;
         controlarArmas(server);
-        if (!evacuacion) return;
+        controlarMisiones(server);
+        if (!enCurso || !evacuacion) return;
         int restante = DURACION - ticks;
         if (restante % 20 == 0 && restante > 0) {
             boolean alarma = restante <= ALARMA;
@@ -135,7 +148,7 @@ public class Partida {
         for (Map.Entry<UUID, Rol> e : roles.entrySet()) {
             if (muertos.contains(e.getKey())) continue;
             ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
-            if (p != null && p.position().distanceTo(bote) <= 5) {
+            if (p != null && p.position().distanceTo(mapa.bote()) <= 5) {
                 if (e.getValue() != Rol.ASESINO) escapo = true;
             } else {
                 muertos.add(e.getKey());
@@ -153,6 +166,7 @@ public class Partida {
         quitar(p, Armas.REVOLVER);
         quitar(p, Armas.CUCHILLO);
         p.setGameMode(GameType.SPECTATOR);
+        ocultarPanel(p);
 
         long asesinosVivos = roles.entrySet().stream()
                 .filter(e -> e.getValue() == Rol.ASESINO && !muertos.contains(e.getKey())).count();
@@ -168,6 +182,7 @@ public class Partida {
     void terminar(MinecraftServer server, String resultado, ChatFormatting color) {
         if (!enCurso) return;
         enCurso = false;
+        server.getPlayerList().getPlayers().forEach(Partida::ocultarPanel);
         avisar(server, "═════ ⚓ " + resultado + " ⚓ ═════", color);
         for (Map.Entry<UUID, Rol> e : roles.entrySet()) {
             Rol rol = e.getValue();
@@ -234,6 +249,7 @@ public class Partida {
         golpeDeArma = true;
         try {
             victima.hurtServer(mundo, mundo.damageSources().playerAttack(autor), 1000F);
+            if (enCurso && roles.get(autor.getUUID()) == Rol.ASESINO) monedas.merge(autor.getUUID(), 100, Integer::sum);
         } finally {
             golpeDeArma = false;
         }
@@ -286,6 +302,65 @@ public class Partida {
         }
     }
 
+    private static void ocultarPanel(ServerPlayer p) {
+        ServerPlayNetworking.send(p, new Estado(-1, 0, 0, 0, List.of()));
+    }
+
+    /** Cordura, monedas y avance de misiones de cada jugador vivo. */
+    private void controlarMisiones(MinecraftServer server) {
+        List<ServerPlayer> enloquecidos = new ArrayList<>();
+        for (Map.Entry<UUID, Rol> e : roles.entrySet()) {
+            UUID id = e.getKey();
+            Rol rol = e.getValue();
+            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (p == null || muertos.contains(id)) continue;
+
+            List<Mapa.Punto> mias = misiones.computeIfAbsent(id, k -> new ArrayList<>());
+            while (mias.size() < 2) {
+                List<Mapa.Punto> libres = mapa.misiones().stream()
+                        .filter(m -> mias.stream().noneMatch(x -> x.mision() == m.mision())).toList();
+                if (libres.isEmpty()) break;
+                mias.add(libres.get(azar.nextInt(libres.size())));
+            }
+
+            // Misión: mantenerse agachado junto al punto durante 5 segundos.
+            Mapa.Punto cerca = p.isShiftKeyDown() ? mias.stream()
+                    .filter(m -> p.position().distanceTo(m.pos()) <= 2.5).findFirst().orElse(null) : null;
+            int avance = cerca == null ? 0 : progreso.getOrDefault(id, 0) + 1;
+            if (avance >= TRABAJO) {
+                avance = 0;
+                mias.remove(cerca);
+                if (rol == Rol.ASESINO) monedas.merge(id, 15, Integer::sum);
+                else {
+                    monedas.merge(id, 25, Integer::sum);
+                    cordura.put(id, Math.min(100, cordura.getOrDefault(id, 100.0) + 35));
+                }
+                p.connection.send(new ClientboundSetActionBarTextPacket(
+                        texto("✔ Misión completada", ChatFormatting.GREEN)));
+            }
+            progreso.put(id, avance);
+
+            if (rol == Rol.ASESINO && ticks % 300 == 0) monedas.merge(id, 5, Integer::sum);
+            // Sin puntos de misión marcados no se pierde cordura.
+            if (rol != Rol.ASESINO && !enGracia() && !mapa.misiones().isEmpty()) {
+                double nueva = cordura.getOrDefault(id, 100.0) - (rol == Rol.CUIDADOR ? 15.0 : 20.0) / 1200;
+                cordura.put(id, Math.max(0, nueva));
+                if (nueva <= 0) enloquecidos.add(p);
+            }
+            if (ticks % 2 == 0) {
+                ServerPlayNetworking.send(p, new Estado(rol.ordinal(),
+                        (int) Math.ceil(cordura.getOrDefault(id, 100.0)), monedas.getOrDefault(id, 0),
+                        avance, List.copyOf(mias)));
+            }
+        }
+        // Fuera del recorrido: una muerte puede terminar la ronda.
+        for (ServerPlayer p : enloquecidos) {
+            if (!enCurso) return;
+            ServerLevel mundo = (ServerLevel) p.level();
+            p.hurtServer(mundo, mundo.damageSources().magic(), 1000F);
+        }
+    }
+
     private static boolean esArma(ItemStack s) {
         return s.getItem() == Armas.REVOLVER || s.getItem() == Armas.CUCHILLO;
     }
@@ -316,8 +391,10 @@ public class Partida {
     }
 
     private static void titulo(ServerPlayer p, Component titulo, Component subtitulo) {
-        p.connection.send(new ClientboundSetSubtitleTextPacket(subtitulo));
-        p.connection.send(new ClientboundSetTitleTextPacket(titulo));
+        p.connection.send(new ClientboundSetSubtitleTextPacket(
+                subtitulo.copy().withStyle(s -> s.withFont(Fuentes.TEXTO))));
+        p.connection.send(new ClientboundSetTitleTextPacket(
+                titulo.copy().withStyle(s -> s.withFont(Fuentes.TITULO))));
     }
 
     private static void avisar(MinecraftServer server, String s, ChatFormatting color) {

@@ -3,6 +3,9 @@ package pe.tesoro.barco;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 public class BarcoCliente implements ClientModInitializer {
@@ -10,6 +13,9 @@ public class BarcoCliente implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientPlayNetworking.registerGlobalReceiver(Estado.TIPO, (estado, contexto) -> Panel.estado = estado);
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, cliente) -> Panel.estado = null);
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("tesoro_barco", "panel"), Panel::dibujar);
         ClientTickEvents.END_CLIENT_TICK.register(cliente -> {
             boolean ahora = cliente.options.keyAttack.isDown();
             var jugador = cliente.player;

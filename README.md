@@ -16,3 +16,9 @@ La ronda empieza sola. Las opciones se reinician al apagar el servidor.
 - Revólver: clic derecho para apuntar, izquierdo para disparar.
 - Cuchillo: mantén clic derecho 1 segundo y suelta cerca del objetivo.
 - `/barco cooldown_revolver <segundos>` y `/barco cooldown_cuchillo <segundos>`.
+
+## Misiones y cordura
+1. Párate en cada lugar y marca el punto: `/barco mapa motor` (también trapear, cocinar,
+   radio, carga, comer, dormir). `/barco mapa borrar` los elimina.
+2. En la ronda, el panel muestra tus 2 misiones con flecha y distancia.
+3. Para cumplir una, quédate agachado 5 segundos junto al punto.
