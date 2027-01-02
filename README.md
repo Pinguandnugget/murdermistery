@@ -22,3 +22,9 @@ La ronda empieza sola. Las opciones se reinician al apagar el servidor.
    radio, carga, comer, dormir). `/barco mapa borrar` los elimina.
 2. En la ronda, el panel muestra tus 2 misiones con flecha y distancia.
 3. Para cumplir una, agáchate una vez junto al punto y completa el minijuego.
+
+## Alcantarillas (solo el Asesino)
+- Colócalas en creativo: `/give @s tesoro_barco:alcantarilla`.
+- Clic derecho para entrar; agáchate para salir. Espera de 5 s antes de volver a entrar.
+- Dentro eres invisible, no te mueves ni atacas, y no te pueden dañar.
+- Modelo para Blockbench: `modelos/alcantarilla.bbmodel`.

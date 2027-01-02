@@ -30,6 +30,8 @@ final class Escondite {
 
     boolean escondido(UUID id) { return estados.containsKey(id); }
 
+    boolean protegido(UUID id) { return estados.containsKey(id) && estados.get(id).dentro; }
+
     void entrar(ServerPlayer p, BlockPos pos) {
         UUID id = p.getUUID();
         if (estados.containsKey(id) || espera.getOrDefault(id, 0) > reloj) return;

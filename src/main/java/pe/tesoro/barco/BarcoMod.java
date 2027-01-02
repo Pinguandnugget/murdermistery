@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -29,6 +30,15 @@ public class BarcoMod implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(partida::tick);
 
         Armas.iniciar();
+        Bloques.iniciar();
+        PayloadTypeRegistry.clientboundPlay().register(Rejilla.TIPO, Rejilla.CODEC);
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            if (!(player instanceof ServerPlayer p)
+                    || level.getBlockState(hit.getBlockPos()).getBlock() != Bloques.ALCANTARILLA) {
+                return InteractionResult.PASS;
+            }
+            return partida.usarAlcantarilla(p, hit.getBlockPos()) ? InteractionResult.SUCCESS : InteractionResult.PASS;
+        });
 
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
                 !(entity instanceof ServerPlayer p) || partida.permitirDanio(p, source.getEntity()));

@@ -37,6 +37,7 @@ public class Partida {
     private final Map<UUID, Tarea> abiertas = new HashMap<>();
     private final Set<UUID> agachados = new HashSet<>();
     private final Escenas escenas = new Escenas();
+    private final Escondite escondite = new Escondite();
     private static final int ESPERA = 30 * 20;
     private static final int LIMITE_BARRIDO = 20 * 20;
     private final Map<String, Integer> fallos = new HashMap<>();
@@ -104,6 +105,7 @@ public class Partida {
         misiones.clear();
         abiertas.clear();
         agachados.clear();
+        escondite.reiniciar();
         fallos.clear();
         libreEn.clear();
         for (int i = 0; i < jugadores.size(); i++) {
@@ -139,8 +141,13 @@ public class Partida {
     void tick(MinecraftServer server) {
         if (!enCurso) return;
         ticks++;
-        controlarArmas(server);
         controlarMisiones(server);
+        controlarArmas(server);
+        escondite.avanzar();
+        for (UUID id : roles.keySet()) {
+            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (p != null) escondite.tick(p);
+        }
         if (!enCurso || !evacuacion) return;
         int restante = DURACION - ticks;
         if (restante % 20 == 0 && restante > 0) {
@@ -177,6 +184,7 @@ public class Partida {
         if (armados.remove(p.getUUID())) soltarRevolver(p);
         quitar(p, Armas.REVOLVER);
         quitar(p, Armas.CUCHILLO);
+        escondite.forzarSalida(p);
         p.setGameMode(GameType.SPECTATOR);
         ocultarPanel(p);
         cerrarMision(p);
@@ -198,6 +206,7 @@ public class Partida {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             ocultarPanel(p);
             cerrarMision(p);
+            escondite.forzarSalida(p);
         }
         avisar(server, "═════ ⚓ " + resultado + " ⚓ ═════", color);
         for (Map.Entry<UUID, Rol> e : roles.entrySet()) {
@@ -229,6 +238,7 @@ public class Partida {
     /** Daño permitido entre jugadores de la ronda: solo el de las armas. */
     boolean permitirDanio(ServerPlayer victima, Object atacante) {
         if (!enCurso || !participa(victima.getUUID())) return true;
+        if (escondite.protegido(victima.getUUID())) return false;
         if (enGracia()) return false;
         return !(atacante instanceof ServerPlayer) || golpeDeArma;
     }
@@ -255,6 +265,7 @@ public class Partida {
     void apunalar(ServerPlayer p, ServerPlayer victima) {
         ItemStack arma = p.getMainHandItem();
         if (!vivo(p.getUUID()) || !vivo(victima.getUUID()) || roles.get(p.getUUID()) != Rol.ASESINO) return;
+        if (escondite.escondido(p.getUUID())) return;
         if (enGracia() || p.getCooldowns().isOnCooldown(arma)) return;
         p.getCooldowns().addCooldown(arma, cooldownCuchillo);
         matar(p, victima);
@@ -340,7 +351,7 @@ public class Partida {
             }
 
             // Agacharse junto al punto empieza la misión; volver a agacharse la cancela.
-            boolean agachado = p.isShiftKeyDown();
+            boolean agachado = p.isShiftKeyDown() && !escondite.escondido(id);
             if (agachado && agachados.add(id)) {
                 if (abiertas.containsKey(id)) cerrarMision(p);
                 else mias.stream().filter(m -> p.position().distanceTo(m.pos()) <= 2.5).findFirst()
@@ -391,6 +402,14 @@ public class Partida {
             ServerLevel mundo = (ServerLevel) p.level();
             p.hurtServer(mundo, mundo.damageSources().magic(), 1000F);
         }
+    }
+
+    /** Clic derecho en una alcantarilla: solo el Asesino vivo puede meterse. */
+    boolean usarAlcantarilla(ServerPlayer p, net.minecraft.core.BlockPos pos) {
+        if (!vivo(p.getUUID()) || roles.get(p.getUUID()) != Rol.ASESINO) return false;
+        cerrarMision(p);
+        escondite.entrar(p, pos);
+        return true;
     }
 
     private static double alcance(Mision m) { return m == Mision.TRAPEAR ? 4.5 : 3.5; }

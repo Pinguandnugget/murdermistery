@@ -1,6 +1,8 @@
 package pe.tesoro.barco;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.world.InteractionResult;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -13,6 +15,14 @@ public class BarcoCliente implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientPlayNetworking.registerGlobalReceiver(Rejilla.TIPO,
+                (aviso, contexto) -> VistaRejilla.recibir(aviso.fase()));
+        // Para el Asesino, el clic en la rejilla no debe además cargar el cuchillo.
+        UseBlockCallback.EVENT.register((player, level, hand, hit) ->
+                level.isClientSide() && Panel.estado != null && Panel.estado.rol() == Rol.ASESINO.ordinal()
+                        && level.getBlockState(hit.getBlockPos()).getBlock() == Bloques.ALCANTARILLA
+                        ? InteractionResult.SUCCESS : InteractionResult.PASS);
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("tesoro_barco", "rejilla"), VistaRejilla::dibujar);
         ClientPlayNetworking.registerGlobalReceiver(Estado.TIPO, (estado, contexto) -> Panel.estado = estado);
         ClientPlayNetworking.registerGlobalReceiver(AbrirMision.TIPO, (aviso, contexto) -> {
             if (aviso.mision() < 0) {
@@ -29,11 +39,13 @@ public class BarcoCliente implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, cliente) -> {
             Panel.estado = null;
+            VistaRejilla.reiniciar();
             Cocina.activa = false;
         });
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("tesoro_barco", "panel"), Panel::dibujar);
         ClientTickEvents.END_CLIENT_TICK.register(cliente -> {
             boolean ahora = cliente.options.keyAttack.isDown();
+            VistaRejilla.tick();
             var jugador = cliente.player;
             if (Cocina.activa) {
                 Cocina.tick();
