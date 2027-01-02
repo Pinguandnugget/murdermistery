@@ -27,4 +27,6 @@ La ronda empieza sola. Las opciones se reinician al apagar el servidor.
 - Colócalas en creativo: `/give @s tesoro_barco:alcantarilla`.
 - Clic derecho para entrar; agáchate para salir. Espera de 5 s antes de volver a entrar.
 - Dentro eres invisible, no te mueves ni atacas, y no te pueden dañar.
+- Tecla M: mapa de conductos. El viaje tarda de 2 a 8 s según la distancia.
+- Las rejillas se registran al hacerles clic derecho una vez (hazlo tras colocarlas).
 - Modelo para Blockbench: `modelos/alcantarilla.bbmodel`.

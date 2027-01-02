@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.core.BlockPos;
 
 /** Puntos marcados por el administrador; se guardan en config/tesoro_barco.json. */
 final class Mapa {
@@ -18,6 +19,7 @@ final class Mapa {
     private static final class Datos {
         List<Punto> misiones = new ArrayList<>();
         double[] bote;
+        List<int[]> rejillas = new ArrayList<>();
     }
 
     private static final Gson GSON = new Gson();
@@ -53,6 +55,20 @@ final class Mapa {
     void borrarMisiones() {
         datos.misiones.clear();
         guardar();
+    }
+
+    List<BlockPos> rejillas() {
+        return datos.rejillas.stream().map(a -> new BlockPos(a[0], a[1], a[2])).toList();
+    }
+
+    void rejilla(BlockPos p) {
+        if (rejillas().contains(p)) return;
+        datos.rejillas.add(new int[] {p.getX(), p.getY(), p.getZ()});
+        guardar();
+    }
+
+    void quitarRejilla(BlockPos p) {
+        if (datos.rejillas.removeIf(a -> a[0] == p.getX() && a[1] == p.getY() && a[2] == p.getZ())) guardar();
     }
 
     Vec3 bote() { return datos.bote == null ? null : new Vec3(datos.bote[0], datos.bote[1], datos.bote[2]); }

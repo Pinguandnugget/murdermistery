@@ -1,6 +1,11 @@
 package pe.tesoro.barco;
 
 import net.fabricmc.api.ClientModInitializer;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.core.BlockPos;
+import org.lwjgl.glfw.GLFW;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.world.InteractionResult;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -16,7 +21,19 @@ public class BarcoCliente implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientPlayNetworking.registerGlobalReceiver(Rejilla.TIPO,
-                (aviso, contexto) -> VistaRejilla.recibir(aviso.fase()));
+                (aviso, contexto) -> VistaRejilla.recibir(aviso.fase(), aviso.ticks()));
+        KeyMapping teclaMapa = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.tesoro_barco.mapa", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, KeyMapping.Category.MISC));
+        ClientPlayNetworking.registerGlobalReceiver(ListaRejillas.TIPO, (lista, contexto) -> {
+            if (!VistaRejilla.dentro()) return;
+            MapaRejillas.abierto = new MapaRejillas(lista);
+            contexto.client().gui.setScreen(MapaRejillas.abierto);
+        });
+        ClientTickEvents.END_CLIENT_TICK.register(cliente -> {
+            while (teclaMapa.consumeClick()) {
+                if (VistaRejilla.dentro()) ClientPlayNetworking.send(new Viajar(true, BlockPos.ZERO));
+            }
+        });
         // Para el Asesino, el clic en la rejilla no debe además cargar el cuchillo.
         UseBlockCallback.EVENT.register((player, level, hand, hit) ->
                 level.isClientSide() && Panel.estado != null && Panel.estado.rol() == Rol.ASESINO.ordinal()

@@ -404,6 +404,10 @@ public class Partida {
         }
     }
 
+    void rejillas(ServerPlayer p, Viajar pedido) {
+        if (vivo(p.getUUID()) && roles.get(p.getUUID()) == Rol.ASESINO) escondite.pedido(p, mapa, pedido);
+    }
+
     /** Clic derecho en una alcantarilla: solo el Asesino vivo puede meterse. */
     boolean usarAlcantarilla(ServerPlayer p, net.minecraft.core.BlockPos pos) {
         if (!vivo(p.getUUID()) || roles.get(p.getUUID()) != Rol.ASESINO) return false;

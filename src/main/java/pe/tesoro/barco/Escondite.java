@@ -18,7 +18,8 @@ final class Escondite {
     private static final Identifier ID = Identifier.fromNamespaceAndPath("tesoro_barco", "escondite");
 
     private static final class Estado {
-        final BlockPos pos;
+        BlockPos pos, destino;
+        int viaje = 0;
         int cambio = 10; // ticks hasta que la pantalla está negra
         boolean saliendo = false, dentro = false;
         Estado(BlockPos pos) { this.pos = pos; }
@@ -36,7 +37,7 @@ final class Escondite {
         UUID id = p.getUUID();
         if (estados.containsKey(id) || espera.getOrDefault(id, 0) > reloj) return;
         estados.put(id, new Estado(pos));
-        ServerPlayNetworking.send(p, new Rejilla(1));
+        ServerPlayNetworking.send(p, new Rejilla(1, 0));
         sonar(p, pos);
     }
 
@@ -58,10 +59,57 @@ final class Escondite {
             p.getInventory().setSelectedSlot(8);
             p.connection.send(new ClientboundSetHeldSlotPacket(8));
         }
+        if (e.viaje > 0) {
+            if (--e.viaje == 0) {
+                e.pos = e.destino;
+                p.teleportTo(e.pos.getX() + 0.5, e.pos.getY() + 0.15, e.pos.getZ() + 0.5);
+                sonar(p, e.pos);
+            }
+            return;
+        }
         if (!e.saliendo && e.cambio == 0 && p.isShiftKeyDown()) {
             e.saliendo = true;
             e.cambio = 10;
-            ServerPlayNetworking.send(p, new Rejilla(2));
+            ServerPlayNetworking.send(p, new Rejilla(2, 0));
+            sonar(p, e.pos);
+        }
+    }
+
+    /** 2 s para el par de rejillas más cercano y 8 s para el más lejano. */
+    private static int duracion(List<BlockPos> todas, BlockPos a, BlockPos b) {
+        double min = Double.MAX_VALUE, max = 0;
+        for (BlockPos x : todas) {
+            for (BlockPos y : todas) {
+                if (x.equals(y)) continue;
+                double d = Math.sqrt(x.distSqr(y));
+                min = Math.min(min, d);
+                max = Math.max(max, d);
+            }
+        }
+        if (max - min < 1) return 40;
+        double parte = (Math.sqrt(a.distSqr(b)) - min) / (max - min);
+        return 40 + (int) Math.round(120 * Math.max(0, Math.min(1, parte)));
+    }
+
+    /** Rejillas que siguen existiendo; las rotas se olvidan. */
+    private static List<BlockPos> vigentes(ServerPlayer p, Mapa mapa) {
+        for (BlockPos r : mapa.rejillas()) {
+            if (p.level().getBlockState(r).getBlock() != Bloques.ALCANTARILLA) mapa.quitarRejilla(r);
+        }
+        return mapa.rejillas();
+    }
+
+    void pedido(ServerPlayer p, Mapa mapa, Viajar pedido) {
+        Estado e = estados.get(p.getUUID());
+        if (e == null || !e.dentro || e.saliendo || e.viaje > 0) return;
+        List<BlockPos> todas = vigentes(p, mapa);
+        if (pedido.pedirMapa()) {
+            ServerPlayNetworking.send(p, new ListaRejillas(e.pos, todas,
+                    todas.stream().map(r -> duracion(todas, e.pos, r)).toList()));
+        } else if (todas.contains(pedido.destino()) && !pedido.destino().equals(e.pos)) {
+            e.destino = pedido.destino();
+            e.viaje = duracion(todas, e.pos, e.destino);
+            ServerPlayNetworking.send(p, new Rejilla(3, e.viaje));
             sonar(p, e.pos);
         }
     }
@@ -70,7 +118,7 @@ final class Escondite {
     void forzarSalida(ServerPlayer p) {
         if (!estados.containsKey(p.getUUID())) return;
         soltar(p);
-        ServerPlayNetworking.send(p, new Rejilla(0));
+        ServerPlayNetworking.send(p, new Rejilla(0, 0));
     }
 
     void avanzar() { reloj++; }

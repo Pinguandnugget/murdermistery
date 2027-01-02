@@ -32,11 +32,16 @@ public class BarcoMod implements ModInitializer {
         Armas.iniciar();
         Bloques.iniciar();
         PayloadTypeRegistry.clientboundPlay().register(Rejilla.TIPO, Rejilla.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ListaRejillas.TIPO, ListaRejillas.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Viajar.TIPO, Viajar.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Viajar.TIPO,
+                (aviso, contexto) -> partida.rejillas(contexto.player(), aviso));
         UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
             if (!(player instanceof ServerPlayer p)
                     || level.getBlockState(hit.getBlockPos()).getBlock() != Bloques.ALCANTARILLA) {
                 return InteractionResult.PASS;
             }
+            partida.mapa.rejilla(hit.getBlockPos()); // queda registrada en el mapa
             return partida.usarAlcantarilla(p, hit.getBlockPos()) ? InteractionResult.SUCCESS : InteractionResult.PASS;
         });
 
