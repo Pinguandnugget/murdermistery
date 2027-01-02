@@ -13,6 +13,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -36,6 +37,13 @@ public class BarcoMod implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(Viajar.TIPO, Viajar.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Viajar.TIPO,
                 (aviso, contexto) -> partida.rejillas(contexto.player(), aviso));
+        PayloadTypeRegistry.serverboundPlay().register(Compra.TIPO, Compra.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(AbrirTienda.TIPO, AbrirTienda.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Compra.TIPO,
+                (aviso, contexto) -> partida.compra(contexto.player(), aviso.articulo()));
+        UseItemCallback.EVENT.register((player, level, hand) ->
+                player instanceof ServerPlayer p && partida.usarObjeto(p, p.getItemInHand(hand))
+                        ? InteractionResult.SUCCESS : InteractionResult.PASS);
         UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
             if (!(player instanceof ServerPlayer p)
                     || level.getBlockState(hit.getBlockPos()).getBlock() != Bloques.ALCANTARILLA) {

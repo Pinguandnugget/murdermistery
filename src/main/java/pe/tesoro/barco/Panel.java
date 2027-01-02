@@ -32,7 +32,8 @@ final class Panel {
 
         int colorRol = rol == Rol.ASESINO ? 0xFFE0453A : rol == Rol.CUIDADOR ? ORO : 0xFF6FD3E8;
         escribir(g, "⚓ " + rol.nombre, Fuentes.TITULO, x + 6, y + 3, colorRol);
-        escribir(g, "● " + e.monedas(), Fuentes.TEXTO, x + ancho - 36, y + 6, ORO);
+        // Los iconos de efectos ocupan la esquina: el cuadro baja si hay alguno.
+        cajaMonedas(g, g.guiWidth() - 66, mc.player.getActiveEffects().isEmpty() ? 6 : 30, e.monedas());
 
         if (rol == Rol.ASESINO) {
             escribir(g, "Misiones falsas", Fuentes.TEXTO, x + 6, y + 22, CREMA);
@@ -67,6 +68,13 @@ final class Panel {
             g.fill(cx - 51, cy, cx + 51, cy + 6, 0xFF0B1D3A);
             g.fill(cx - 50, cy + 1, cx - 50 + e.progreso(), cy + 5, 0xFF3FBF9B);
         }
+    }
+
+    /** Cuadro marrón brillante con las monedas. */
+    static void cajaMonedas(GuiGraphicsExtractor g, int x, int y, int monedas) {
+        Arte.pintar(g, "monedas", x, y, 60, 30, 60, 30);
+        Arte.pintar(g, "moneda", x + 8, y + 8, 14, 14, 14, 14);
+        escribir(g, String.valueOf(monedas), Fuentes.TITULO, x + 27, y + 7, 0xFFFFE9A8);
     }
 
     /** Proyecta cada punto de misión a la pantalla y muestra su nombre o su espera. */

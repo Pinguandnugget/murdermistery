@@ -26,6 +26,13 @@ final class Armas {
     static final Item BASURA_BOTELLA = registrar("basura_botella", Item::new);
     static final Item BASURA_ESPINA = registrar("basura_espina", Item::new);
     static final Item ESCOBA_MUNDO = registrar("escoba_mundo", Item::new);
+    static final Item LINTERNA = registrar("linterna", Item::new);
+    static final Item COMIDA = registrar("comida", Item::new);
+    static final Item SODA = registrar("soda", Item::new);
+    static final Item SILBATO = registrar("silbato", Item::new);
+    static final Item GRANADA = registrar("granada", Item::new);
+    static final Item PARALIZADOR = registrar("paralizador", Item::new);
+    static final Item APAGON = registrar("apagon", Item::new);
     static final Item PESCADO = registrar("pescado", Item::new);
     static final Item SARTEN_FUEGO = registrar("sarten_fuego", Item::new);
     static final Item LLAVE_INGLESA = registrar("llave_inglesa", Item::new);

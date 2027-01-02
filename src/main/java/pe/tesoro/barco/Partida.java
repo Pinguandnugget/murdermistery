@@ -16,6 +16,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.phys.Vec3;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 
@@ -37,6 +41,8 @@ public class Partida {
     private final Map<UUID, Tarea> abiertas = new HashMap<>();
     private final Set<UUID> agachados = new HashSet<>();
     private final Escenas escenas = new Escenas();
+    private final Tienda tienda = new Tienda();
+    private final Set<UUID> conCuchillo = new HashSet<>();
     private final Escondite escondite = new Escondite();
     private static final int ESPERA = 30 * 20;
     private static final int LIMITE_BARRIDO = 20 * 20;
@@ -105,6 +111,8 @@ public class Partida {
         misiones.clear();
         abiertas.clear();
         agachados.clear();
+        tienda.reiniciar();
+        conCuchillo.clear();
         escondite.reiniciar();
         fallos.clear();
         libreEn.clear();
@@ -142,6 +150,7 @@ public class Partida {
         if (!enCurso) return;
         ticks++;
         controlarMisiones(server);
+        if (enCurso) controlarTienda(server);
         controlarArmas(server);
         escondite.avanzar();
         for (UUID id : roles.keySet()) {
@@ -185,6 +194,8 @@ public class Partida {
         quitar(p, Armas.REVOLVER);
         quitar(p, Armas.CUCHILLO);
         escondite.forzarSalida(p);
+        Tienda.liberar(p);
+        quitarCompras(p);
         p.setGameMode(GameType.SPECTATOR);
         ocultarPanel(p);
         cerrarMision(p);
@@ -207,6 +218,8 @@ public class Partida {
             ocultarPanel(p);
             cerrarMision(p);
             escondite.forzarSalida(p);
+            Tienda.liberar(p);
+            if (participa(p.getUUID())) quitarCompras(p);
         }
         avisar(server, "═════ ⚓ " + resultado + " ⚓ ═════", color);
         for (Map.Entry<UUID, Rol> e : roles.entrySet()) {
@@ -222,6 +235,7 @@ public class Partida {
                 p.setGameMode(GameType.ADVENTURE);
             }
         }
+        tienda.reiniciar();
         caidos.forEach(ItemEntity::discard);
         caidos.clear();
         armados.clear();
@@ -300,10 +314,11 @@ public class Partida {
             ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
             if (p == null || muertos.contains(e.getKey())) continue;
             fijar(p, Armas.REVOLVER, armados.contains(e.getKey()));
-            fijar(p, Armas.CUCHILLO, e.getValue() == Rol.ASESINO);
+            fijar(p, Armas.CUCHILLO, conCuchillo.contains(e.getKey()));
             // Borra la copia que queda en el suelo si alguien intenta tirar su arma.
             for (ItemEntity suelta : p.level().getEntitiesOfClass(ItemEntity.class,
-                    p.getBoundingBox().inflate(6), i -> esArma(i.getItem()) && !caidos.contains(i))) {
+                    p.getBoundingBox().inflate(6), i -> esArma(i.getItem()) && !caidos.contains(i)
+                            && tienda.granadas.stream().noneMatch(g -> g.entidad == i))) {
                 suelta.discard();
             }
         }
@@ -402,6 +417,114 @@ public class Partida {
             ServerLevel mundo = (ServerLevel) p.level();
             p.hurtServer(mundo, mundo.damageSources().magic(), 1000F);
         }
+    }
+
+    private static void quitarCompras(ServerPlayer p) {
+        for (Articulo a : Articulo.values()) quitar(p, a.objeto.get());
+    }
+
+    /** Pide abrir la tienda (-1) o compra un artículo. */
+    void compra(ServerPlayer p, int numero) {
+        UUID id = p.getUUID();
+        if (!vivo(id) || escondite.escondido(id)) return;
+        boolean asesino = roles.get(id) == Rol.ASESINO;
+        if (numero < 0) {
+            ServerPlayNetworking.send(p, new AbrirTienda(asesino));
+            return;
+        }
+        if (numero >= Articulo.values().length) return;
+        Articulo a = Articulo.values()[numero];
+        int dinero = monedas.getOrDefault(id, 0);
+        if (a.deAsesino != asesino) return;
+        if (dinero < a.precio) {
+            aviso(p, "No te alcanzan las monedas", ChatFormatting.RED);
+            return;
+        }
+        if (a == Articulo.CUCHILLO) {
+            if (!conCuchillo.add(id)) {
+                aviso(p, "Ya tienes el cuchillo", ChatFormatting.GRAY);
+                return;
+            }
+        } else if (a == Articulo.APAGON) {
+            if (tienda.apagon > 0) return;
+            tienda.apagon = 20 * 20;
+        } else {
+            var inv = p.getInventory();
+            int libre = -1;
+            for (int i = 2; i < 8 && libre < 0; i++) if (inv.getItem(i).isEmpty()) libre = i;
+            if (libre < 0) {
+                aviso(p, "No tienes espacio", ChatFormatting.RED);
+                return;
+            }
+            inv.setItem(libre, new ItemStack(a.objeto.get()));
+        }
+        monedas.put(id, dinero - a.precio);
+        aviso(p, "✔ Compraste: " + a.nombre, ChatFormatting.GOLD);
+    }
+
+    /** Clic derecho con un objeto comprado. Devuelve true si lo era. */
+    boolean usarObjeto(ServerPlayer p, ItemStack arma) {
+        UUID id = p.getUUID();
+        Item item = arma.getItem();
+        if (!vivo(id) || escondite.escondido(id)) return false;
+        ServerLevel mundo = (ServerLevel) p.level();
+        if (item == Armas.COMIDA) {
+            cordura.put(id, Math.min(100, cordura.getOrDefault(id, 100.0) + 15));
+            mundo.playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.GENERIC_EAT.value(), SoundSource.PLAYERS, 1F, 1F);
+        } else if (item == Armas.SODA) {
+            p.addEffect(new MobEffectInstance(MobEffects.SPEED, 200, 1, false, false));
+        } else if (item == Armas.SILBATO) {
+            for (ServerPlayer otro : mundo.players()) {
+                mundo.playSound(null, otro.getX(), otro.getY(), otro.getZ(),
+                        SoundEvents.NOTE_BLOCK_FLUTE.value(), SoundSource.PLAYERS, 1F, 2F);
+            }
+        } else if (item == Armas.GRANADA) {
+            if (enGracia()) return true;
+            tienda.lanzar(p);
+        } else if (item == Armas.PARALIZADOR) {
+            ServerPlayer victima = Armas.objetivo(p, 4);
+            if (enGracia() || victima == null || !vivo(victima.getUUID())) return true;
+            tienda.paralizar(victima);
+        } else {
+            return false;
+        }
+        arma.shrink(1);
+        return true;
+    }
+
+    /** Apagón, parálisis y granadas. */
+    private void controlarTienda(MinecraftServer server) {
+        if (tienda.apagon > 0) tienda.apagon--;
+        for (Map.Entry<UUID, Rol> e : roles.entrySet()) {
+            ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
+            if (p != null && !muertos.contains(e.getKey())) tienda.afectar(p, e.getValue() == Rol.ASESINO);
+        }
+        for (var it = tienda.paralizados.entrySet().iterator(); it.hasNext(); ) {
+            var quieto = it.next();
+            if (quieto.setValue(quieto.getValue() - 1) > 1) continue;
+            ServerPlayer p = server.getPlayerList().getPlayer(quieto.getKey());
+            if (p != null) Tienda.liberar(p);
+            it.remove();
+        }
+        List<Tienda.Granada> listas = new ArrayList<>();
+        for (Tienda.Granada g : tienda.granadas) if (--g.mecha <= 0) listas.add(g);
+        tienda.granadas.removeAll(listas);
+        for (Tienda.Granada g : listas) {
+            if (!enCurso) return;
+            ServerLevel mundo = (ServerLevel) g.entidad.level();
+            Vec3 centro = g.entidad.position();
+            g.entidad.discard();
+            Tienda.explotar(mundo, centro);
+            ServerPlayer autor = server.getPlayerList().getPlayer(g.autor);
+            for (ServerPlayer v : new ArrayList<>(mundo.players())) {
+                if (!enCurso) return;
+                if (vivo(v.getUUID()) && v.position().distanceTo(centro) <= 3 && autor != null) matar(autor, v);
+            }
+        }
+    }
+
+    private static void aviso(ServerPlayer p, String s, ChatFormatting color) {
+        p.connection.send(new ClientboundSetActionBarTextPacket(texto(s, color)));
     }
 
     void rejillas(ServerPlayer p, Viajar pedido) {

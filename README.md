@@ -30,3 +30,7 @@ La ronda empieza sola. Las opciones se reinician al apagar el servidor.
 - Tecla M: mapa de conductos. El viaje tarda de 2 a 8 s según la distancia.
 - Las rejillas se registran al hacerles clic derecho una vez (hazlo tras colocarlas).
 - Modelo para Blockbench: `modelos/alcantarilla.bbmodel`.
+
+## Tiendas
+- Tecla B durante la ronda. Tripulación: linterna, comida, soda, silbato.
+- Asesino: cuchillo (ya no empieza con él), granada, paralizador, apagón.

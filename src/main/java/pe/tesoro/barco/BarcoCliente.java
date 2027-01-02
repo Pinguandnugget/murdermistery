@@ -29,7 +29,19 @@ public class BarcoCliente implements ClientModInitializer {
             MapaRejillas.abierto = new MapaRejillas(lista);
             contexto.client().gui.setScreen(MapaRejillas.abierto);
         });
+        KeyMapping teclaTienda = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.tesoro_barco.tienda", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B, KeyMapping.Category.MISC));
+        ClientPlayNetworking.registerGlobalReceiver(AbrirTienda.TIPO, (aviso, contexto) -> {
+            PantallaTienda.abierta = new PantallaTienda(aviso.asesino());
+            contexto.client().gui.setScreen(PantallaTienda.abierta);
+        });
         ClientTickEvents.END_CLIENT_TICK.register(cliente -> {
+            while (teclaTienda.consumeClick()) {
+                if (Panel.estado != null && Panel.estado.rol() >= 0) ClientPlayNetworking.send(new Compra(-1));
+            }
+            if (PantallaTienda.abierta != null && (Panel.estado == null || Panel.estado.rol() < 0)) {
+                PantallaTienda.abierta.onClose();
+            }
             while (teclaMapa.consumeClick()) {
                 if (VistaRejilla.dentro()) ClientPlayNetworking.send(new Viajar(true, BlockPos.ZERO));
             }
